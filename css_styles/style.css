@@ -148,6 +148,8 @@ body.subpage #navbar a {
   text-decoration: none;
   transition: color 0.2s ease;
   color: #1f1f1f;
+  /* --dx / --dy 由 js_scripts/subpage_nav.js 随鼠标写入：导航词被鼠标轻轻推开 */
+  transform: translate(var(--dx, 0px), var(--dy, 0px));
 }
 
 body.subpage #navbar a.active {

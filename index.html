@@ -80,6 +80,46 @@
       object-fit: cover;
     }
 
+    /* 侧边栏暂时隐藏（保留结构，以后要恢复就删掉这一条）。
+       写成 body.home #navbar 是因为 style.css 里同名规则的优先级更高 */
+    body.home #navbar {
+      display: none;
+    }
+
+    /* 舞台：和 object-fit: cover 等价的居中算法（背景 gif 比例 1000:563）。
+       里面的导航词用百分比定位，不管窗口多宽多高都落在画面的同一个位置 */
+    .stage {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: max(100vw, calc(100vh * 1000 / 563));
+      aspect-ratio: 1000 / 563;
+      transform: translate(-50%, -50%);
+    }
+
+    /* 导航词：只有文字，沿用原侧边栏的粗体、白色、悬浮/当前页强调色。
+       --dx / --dy 由底部脚本随鼠标写入（词被鼠标轻轻推开） */
+    .hot {
+      position: absolute;
+      left: var(--x);
+      top: var(--y);
+      transform: translate(calc(-50% + var(--dx, 0px)), calc(-50% + var(--dy, 0px)));
+      font-size: 0.9em;
+      font-weight: bold;
+      color: #ffffff;
+      text-align: center;
+      text-decoration: none;
+      transition: color 0.2s ease;
+      z-index: 1;
+    }
+
+    .hot:hover,
+    .hot:active,
+    .hot.active {
+      color: #ac2c2c;
+      text-decoration: none;
+    }
+
     @media (max-width: 768px) {
       html, body {
         overflow-x: hidden;
@@ -117,6 +157,25 @@
         object-fit: cover;
         object-position: 35% center;
       }
+
+      /* 手机端只显示背景图的一小段，按图片百分比放词会掉出屏幕，
+         所以舞台直接等于 #main-area，词改用手机专用的位置（--mx / --my） */
+      .stage {
+        left: 0;
+        top: 0;
+        width: 100%;
+        height: 100%;
+        aspect-ratio: auto;
+        transform: none;
+      }
+
+      /* 触屏没有悬浮：词保持原位，放大并加大点击范围（内边距不改变视觉位置） */
+      .hot {
+        left: var(--mx);
+        top: var(--my);
+        font-size: 1.3em;
+        padding: 14px 18px;
+      }
     }
   </style>
 
@@ -138,8 +197,13 @@
   </nav>
 
   <div id="main-area">
-    <div>
+    <div class="stage">
       <img class="plant-img" src="./images_videos/homepage/home.gif" alt="plant">
+      <!-- --x/--y：电脑端，图片上的百分比；--mx/--my：手机端，#main-area 上的百分比 -->
+      <!-- 电脑端三个词到中心 logo 的距离相等（0.36 个画面高度），角度保留原来的左右不对称 -->
+      <a class="hot" href="./index.html" style="--x:51.7%;--y:14.1%;--mx:66%;--my:19%">HOME</a>
+      <a class="hot" href="./gallery/index.html" style="--x:29.7%;--y:49.7%;--mx:27%;--my:56%">GALLERY</a>
+      <a class="hot" href="./about_contact/index.html" style="--x:66.3%;--y:71.4%;--mx:68%;--my:68%">ABOUT &amp;<br>CONTACT</a>
     </div>
   </div>
 
@@ -149,7 +213,7 @@
 
   <script>
     (function () {
-      const links = document.querySelectorAll("#navbar a");
+      const links = document.querySelectorAll("#navbar a, .hot");
       const currentPath = location.pathname;
 
       const knownSections = ["gallery", "about_contact"];
@@ -174,6 +238,48 @@
         }
       });
 
+    })();
+  </script>
+
+  <!-- 鼠标靠近时，导航词被轻轻推开，离开后缓动回位。
+       推力以词“原本的位置”到鼠标的距离算：太远不动，中间最大，正好在词上回到 0，所以仍然点得到。
+       触屏（没有悬浮）和“减少动态效果”时不启用 -->
+  <script>
+    (function () {
+      if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      if (!matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+      const mobile = matchMedia("(max-width: 768px)");   // 手机宽度：词保持原位，不推开
+      const words = [...document.querySelectorAll(".hot")].map(el => ({ el, x: 0, y: 0, tx: 0, ty: 0 }));
+      const R = 170;       // 影响半径（px）
+      const MAX = 34;      // 最大位移（px）
+      let mx = -9999, my = -9999;
+
+      addEventListener("mousemove", e => { mx = e.clientX; my = e.clientY; });
+      document.addEventListener("mouseleave", () => { mx = my = -9999; });
+
+      function tick() {
+        const off = mobile.matches;
+        words.forEach(w => {
+          const r = w.el.getBoundingClientRect();
+          const cx = r.left + r.width / 2 - w.x;   // 减去当前位移 = 原本的位置
+          const cy = r.top + r.height / 2 - w.y;
+          const dx = cx - mx, dy = cy - my;
+          const d = Math.hypot(dx, dy);
+          if (!off && d < R && d > 0.5) {
+            const push = MAX * Math.sin(Math.PI * d / R);
+            w.tx = dx / d * push;
+            w.ty = dy / d * push;
+          } else {
+            w.tx = w.ty = 0;
+          }
+          w.x += (w.tx - w.x) * 0.12;
+          w.y += (w.ty - w.y) * 0.12;
+          w.el.style.setProperty("--dx", w.x.toFixed(2) + "px");
+          w.el.style.setProperty("--dy", w.y.toFixed(2) + "px");
+        });
+        requestAnimationFrame(tick);
+      }
+      tick();
     })();
   </script>
 

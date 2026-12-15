@@ -150,12 +150,8 @@
 
 <body class="subpage">
 
-  <!-- 左侧 Sidebar -->
-  <nav id="navbar">
-    <a href="../index.html">HOME</a>
-    <a href="../gallery/index.html">GALLERY</a>
-    <a href="../about_contact/index.html">ABOUT & CONTACT</a>
-  </nav>
+  <!-- 左侧 Sidebar：统一由 js_scripts/subpage_nav.js 生成 -->
+  <script src="../js_scripts/subpage_nav.js"></script>
 
   <!-- 右侧内容 -->
   <div id="main-area">
@@ -188,36 +184,6 @@
     </div>
   </div>
 
-
-  <script>
-    (function () {
-      const links = document.querySelectorAll("#navbar a");
-      const currentPath = location.pathname;
-
-      const knownSections = ["gallery", "about_contact"];
-
-      function getDir(path) {
-        const parts = path.split("/").filter(Boolean);
-        if (parts.length && parts[parts.length - 1].includes(".")) parts.pop();
-        for (let i = parts.length - 1; i >= 0; i--) {
-          if (knownSections.includes(parts[i])) return parts[i];
-        }
-        return "";
-      }
-
-      const currentDir = getDir(currentPath);
-
-      links.forEach(a => {
-        const url = new URL(a.href, location.origin);
-        const linkDir = getDir(url.pathname);
-
-        if (linkDir === currentDir) {
-          a.classList.add("active");
-        }
-      });
-
-    })();
-  </script>
 
   <script>
     document.addEventListener("DOMContentLoaded", () => {
