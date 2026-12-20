@@ -1,0 +1,1791 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>the_joyride</title>
+    <meta name="description"
+        content="The Joyride: a multisensory VR experience. A spin-off of the game Never Been Easier." />
+
+    <style>
+        :root {
+            --paper: #e8eee9;
+            --ink: #0b0e11;
+            --fog: #8da2a5;
+            --mint: #c3e7d4;
+            --night: #05070a;
+            --red: #d72920;
+            --sans: "Helvetica", "Microsoft YaHei";
+            --mono: "Consolas", "Microsoft YaHei", monospace;
+            --ease: cubic-bezier(.2, .7, .2, 1);
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        html {
+            background: var(--night);
+        }
+
+        body {
+            margin: 0;
+            font-family: var(--sans);
+            color: var(--ink);
+            background: var(--fog);
+            overflow-x: hidden;
+        }
+
+        body.night {
+            background: var(--night);
+            color: var(--mint);
+        }
+
+        /* ---------- 胶片颗粒：整页盖一层不停抖动的噪点，像坏掉的拷贝 ---------- */
+        body::after {
+            content: "";
+            position: fixed;
+            inset: -60px;
+            z-index: 40;
+            pointer-events: none;
+            opacity: .2;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 3 0 0 0 -1.15'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23n)'/%3E%3C/svg%3E");
+            animation: grain .8s steps(1) infinite;
+        }
+
+        @keyframes grain {
+            0% { transform: translate(0, 0); }
+            17% { transform: translate(-31px, 19px); }
+            34% { transform: translate(24px, -42px); }
+            51% { transform: translate(-48px, -17px); }
+            68% { transform: translate(37px, 33px); }
+            85% { transform: translate(-12px, 46px); }
+        }
+
+        /* ---------- 抖动画面层（游戏画面实时转成网点） ---------- */
+        #world {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            image-rendering: pixelated;
+            z-index: 0;
+            background: var(--fog);
+        }
+
+        body.night #world {
+            display: none;
+        }
+
+        #rideVideo {
+            position: fixed;
+            left: -9999px;
+            top: 0;
+            width: 320px;
+            height: 180px;
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        /* ---------- 声音：一个简单的毛玻璃小按钮，没有边框。第一屏在引语下面，滚走之后缩到左下角 ---------- */
+        #soundBtn {
+            position: fixed;
+            z-index: 50;
+            margin: 0;
+            padding: .75em 1.6em;
+            border: 0;
+            border-radius: 0;
+            background: rgba(11, 14, 17, .34);
+            -webkit-backdrop-filter: blur(14px) saturate(1.15);
+            backdrop-filter: blur(14px) saturate(1.15);
+            color: var(--mint);
+            font-family: var(--sans);
+            line-height: 1;
+            white-space: nowrap;
+            cursor: pointer;
+            transition: background-color .3s ease;
+        }
+
+        #soundBtn:hover,
+        #soundBtn:focus-visible {
+            background: rgba(11, 14, 17, .55);
+            outline: none;
+        }
+
+        #soundBtn.invite {
+            left: 50%;
+            top: 71vh;
+            transform: translateX(-50%);
+            font-size: 1vw;
+            animation: fadeIn 1.2s ease 1s backwards;
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+            }
+        }
+
+        #soundBtn.mini {
+            left: 2vw;
+            top: 94vh;
+            font-size: 12px;
+            padding: .7em 1.4em;
+        }
+
+        /* ---------- 滚动舞台：每章一个粘住的整屏 ---------- */
+        section.pin {
+            position: relative;
+            z-index: 1;
+            height: calc(var(--h) * 1vh);
+        }
+
+        .stage {
+            position: sticky;
+            top: 0;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        .big {
+            font-weight: 700;
+            letter-spacing: -.045em;
+            line-height: .92;
+        }
+
+        /* ---------- 00 入口 ---------- */
+        /* 开场是一段 8 秒左右的自动编排：
+           纯黑 → 第一行 → 停顿 → 第二行 → 停顿 → 第三行（突然变大）→ 黑幕褪去，雾和铁轨浮现。
+           点击、滚动或按键会直接跳到完整状态（.skip） */
+        .hero-veil {
+            position: absolute;
+            inset: 0;
+            z-index: 1;
+            background: var(--night);
+            pointer-events: none;
+            animation: veilOut 3.4s ease-in-out 5.8s both;
+        }
+
+        @keyframes veilOut {
+            to {
+                opacity: 0;
+            }
+        }
+
+        .hero-tag {
+            position: absolute;
+            z-index: 2;
+            left: 50%;
+            top: 46%;
+            transform: translate(-50%, -50%);
+            width: max-content;
+            margin: 0;
+            text-align: center;
+            white-space: nowrap;
+            font-weight: 700;
+            color: var(--mint);
+            will-change: opacity;
+            text-shadow: 0 0 4px rgba(11, 14, 17, .6), 0 0 30px rgba(11, 14, 17, .5),
+                0 0 80px rgba(11, 14, 17, .45), 0 0 150px rgba(11, 14, 17, .4);
+        }
+
+        .hero-tag .l {
+            display: block;
+            opacity: 0;
+            animation: lineIn 2s var(--ease) both;
+        }
+
+        /* 前两行小而松 */
+        .hero-tag .l1,
+        .hero-tag .l2 {
+            font-size: 1.7vw;
+            letter-spacing: .22em;
+            line-height: 2.2;
+        }
+
+        .hero-tag .l1 {
+            animation-delay: .9s;
+        }
+
+        .hero-tag .l2 {
+            animation-delay: 2.9s;
+        }
+
+        /* 第三行突然变大、字距收紧：字号悬殊就是冲击力 */
+        .hero-tag .l3 {
+            margin-top: .5vw;
+            font-size: 3.8vw;
+            letter-spacing: .06em;
+            line-height: 1.4;
+            animation-name: hitIn;
+            animation-duration: 2.4s;
+            animation-delay: 5s;
+        }
+
+        @keyframes lineIn {
+            from {
+                opacity: 0;
+                filter: blur(6px);
+                transform: translateY(10px);
+            }
+
+            to {
+                opacity: 1;
+                filter: blur(0);
+                transform: none;
+            }
+        }
+
+        @keyframes hitIn {
+            from {
+                opacity: 0;
+                filter: blur(16px);
+                transform: scale(1.14);
+            }
+
+            55% {
+                filter: blur(0);
+            }
+
+            to {
+                opacity: 1;
+                filter: blur(0);
+                transform: none;
+            }
+        }
+
+        .hero-stage.skip .hero-veil,
+        .hero-stage.skip .hero-tag .l {
+            animation: none;
+        }
+
+        .hero-stage.skip .hero-veil {
+            opacity: 0;
+        }
+
+        .hero-stage.skip .hero-tag .l {
+            opacity: 1;
+        }
+
+        /* ---------- 01 登车 ---------- */
+        /* 舞台透明：画面是滚动时逐渐变暗的网点；文字用黑色牌子，和其他章节一致 */
+        .board-title {
+            position: absolute;
+            left: 4vw;
+            top: 11vh;
+            margin: 0;
+            font-size: 8.6vw;
+            width: fit-content;
+            padding: .1em .2em .14em;
+            background: var(--night);
+            color: var(--mint);
+        }
+
+        .rules {
+            position: absolute;
+            left: 4vw;
+            top: 50vh;
+            margin: 0;
+            padding: 0;
+            list-style: none;
+        }
+
+        .rules li {
+            width: fit-content;
+            margin-bottom: 1vh;
+            padding: 1.3vh 1.6vw;
+            background: var(--night);
+            color: var(--mint);
+            font-size: 1.5vw;
+            line-height: 1.2;
+            opacity: 0;
+            transform: translateX(-2.5vw);
+            transition: opacity .5s var(--ease), transform .5s var(--ease);
+        }
+
+        .rules li.on {
+            opacity: 1;
+            transform: none;
+        }
+
+        .lapbar {
+            position: absolute;
+            left: -2vw;
+            right: -2vw;
+            top: -20vh;
+            height: 12vh;
+            border-radius: 6vh;
+            background: var(--mint);
+            color: var(--night);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.6vw;
+        }
+
+        .lapbar span {
+            opacity: 0;
+            transition: opacity .35s ease;
+        }
+
+        .lapbar.locked span {
+            opacity: 1;
+        }
+
+        /* ---------- 02 爬升：沿铁轨横向滚动 ---------- */
+        .climb-row {
+            position: absolute;
+            left: 0;
+            top: 0;
+            height: 100%;
+            width: 400vw;
+            display: flex;
+            will-change: transform;
+        }
+
+        .st {
+            width: 100vw;
+            height: 100%;
+            padding: 0 4vw 12vh;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            color: var(--mint);
+        }
+
+        .st .big {
+            font-size: 8vw;
+            max-width: 80vw;
+            width: fit-content;
+            padding: .1em .2em .14em;
+            background: var(--night);
+        }
+
+        .rail {
+            position: absolute;
+            left: 0;
+            bottom: 13vh;
+            width: 400vw;
+            height: 1.1vh;
+            /* 毛玻璃红轨：半透明的红 + 背景模糊，透出后面的网点画面 */
+            background: rgba(215, 41, 32, .85);
+            -webkit-backdrop-filter: blur(10px) saturate(1.3);
+            backdrop-filter: blur(10px) saturate(1.3);
+        }
+
+        /* 枕木：同样的毛玻璃，用遮罩裁成一根根的形状 */
+        .rail::after {
+            content: "";
+            position: absolute;
+            left: 0;
+            right: 0;
+            top: 100%;
+            height: 3.6vh;
+            background: rgba(215, 41, 32, .85);
+            -webkit-backdrop-filter: blur(10px) saturate(1.3);
+            backdrop-filter: blur(10px) saturate(1.3);
+            -webkit-mask-image: repeating-linear-gradient(90deg, #000 0 .55vw, transparent .55vw 3vw);
+            mask-image: repeating-linear-gradient(90deg, #000 0 .55vw, transparent .55vw 3vw);
+        }
+
+        /* ---------- 03 最高点 / 俯冲 ---------- */
+        .drop-stage .center {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            color: var(--mint);
+            opacity: 0;
+            transition: opacity .35s ease;
+        }
+
+        .drop-stage .center.on {
+            opacity: 1;
+        }
+
+        .drop-stage .center .big {
+            font-size: 9vw;
+            padding: .1em .2em .14em;
+            background: var(--night);
+        }
+
+        .drop-stage .center.fall .big {
+            font-size: 22vw;
+            color: var(--red);
+            letter-spacing: -.06em;
+            transform: scale(1.1);
+            transition: transform .45s var(--ease);
+        }
+
+        .drop-stage .center.fall.on .big {
+            transform: none;
+        }
+
+        .drop-stage.shake {
+            animation: shake .09s linear infinite;
+        }
+
+        @keyframes shake {
+            0% {
+                transform: translate(0, 0);
+            }
+
+            25% {
+                transform: translate(-.5vw, .6vh);
+            }
+
+            50% {
+                transform: translate(.6vw, -.5vh);
+            }
+
+            75% {
+                transform: translate(-.4vw, -.7vh);
+            }
+
+            100% {
+                transform: translate(0, 0);
+            }
+        }
+
+        body.night .drop-stage {
+            visibility: hidden;
+        }
+
+        /* ---------- 夜 ---------- */
+        .night-stage {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            padding: 0 4vw;
+            color: var(--mint);
+        }
+
+        .log {
+            margin: 0 0 6vh;
+            font-size: 2.2vw;
+            line-height: 1.6;
+        }
+
+        .log div {
+            opacity: 0;
+            transform: translateY(1vh);
+            transition: opacity .6s var(--ease), transform .6s var(--ease);
+        }
+
+        .log div.on {
+            opacity: 1;
+            transform: none;
+        }
+
+        .night-stage .big {
+            font-size: 7.4vw;
+            color: var(--red);
+            opacity: 0;
+            transition: opacity .9s ease;
+        }
+
+        .night-stage .big.on {
+            opacity: 1;
+        }
+
+        /* ---------- 04 多感官：像一张做了笔记的照片 ---------- */
+        /* 竖直方向是一列：标题 / 照片+文字 / 进度条。
+           照片区占满中间剩下的空间并在里面垂直居中，所以它到标题、到进度条的距离永远相等 */
+        .sys-stage {
+            display: flex;
+            flex-direction: column;
+            color: var(--mint);
+            padding: 8vh 6vw 9vh;
+        }
+
+        /* 同一行：前一句靠左，"You feel it." 靠右，和下面照片+文字的左右边缘对齐 */
+        .sys-title {
+            flex: none;
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            gap: 2vw;
+            margin: 0;
+            font-size: 3.4vw;
+            line-height: 1.02;
+            white-space: nowrap;
+        }
+
+        .sys-grid {
+            flex: 1;
+            min-height: 0;
+            display: grid;
+            grid-template-columns: auto 1fr;
+            gap: 4vw;
+            align-items: stretch;
+            align-content: center;
+            margin: 3.5vh 0;
+        }
+
+        /* 照片按"屏幕高度减去标题、进度条和上下留白"算出宽度（照片宽高比 1224:900），不会再顶到进度条 */
+        .photo {
+            position: relative;
+            width: min(58vw, calc((100vh - 17vh - 14vh - 3.6vw - 50px) * 1.36));
+        }
+
+        .photo canvas {
+            display: block;
+            width: 100%;
+            image-rendering: pixelated;
+        }
+
+        /* 照片上的红点：悬浮时旁边出现一行字 */
+        .pt {
+            position: absolute;
+            z-index: 6;
+            display: flex;
+            align-items: flex-start;
+            gap: 10px;
+            margin: -13px 0 0 -13px;
+            padding: 6px;
+            background: none;
+            border: 0;
+            color: var(--mint);
+            text-align: left;
+            cursor: pointer;
+        }
+
+        .pt.flip {
+            flex-direction: row-reverse;
+            transform: translateX(calc(-100% + 26px));
+        }
+
+        .pt.flip .lbl small {
+            left: auto;
+            right: 0;
+        }
+
+        .pt .dot {
+            flex: none;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: var(--red);
+            transition: transform .8s cubic-bezier(.34, 1.56, .64, 1), background-color .3s ease;
+        }
+
+        /* 悬浮出现的名称和说明：和声音按钮同一种毛玻璃（半透明深色 + 背景模糊，无边框）。
+           玻璃要放在最里层的两个盒子上（.nm 和 small），外层 .lbl 不能带模糊，否则里面的模糊会失效 */
+        .pt .lbl {
+            position: relative;
+            display: none;
+            margin-top: -5px;
+            white-space: nowrap;
+            font: 11px/1 var(--mono);
+            letter-spacing: .14em;
+        }
+
+        .pt .lbl .nm,
+        .pt .lbl small {
+            padding: 5px 8px;
+            background: rgba(11, 14, 17, .34);
+            -webkit-backdrop-filter: blur(14px) saturate(1.15);
+            backdrop-filter: blur(14px) saturate(1.15);
+        }
+
+        .pt .lbl .nm {
+            display: block;
+        }
+
+        .pt .lbl small {
+            display: none;
+            position: absolute;
+            left: 0;
+            top: 100%;
+            margin-top: 6px;
+            font: 11px/1.4 var(--mono);
+            letter-spacing: .04em;
+        }
+
+        /* 悬浮：变成薄荷色并略微放大（平时是红色，在灰绿的照片上最醒目） */
+        .pt:hover .dot,
+        .pt:focus-visible .dot {
+            background: var(--mint);
+            transform: scale(1.4);
+        }
+
+        /* 当前阶段用到的设备：放大；这时再悬浮会变红并再大一点 */
+        .pt.active .dot {
+            transform: scale(2);
+        }
+
+        .pt.active:hover .dot,
+        .pt.active:focus-visible .dot {
+            transform: scale(2.4);
+        }
+
+        .pt:hover .lbl,
+        .pt:focus-visible .lbl {
+            display: block;
+        }
+
+        .pt:hover .lbl small,
+        .pt:focus-visible .lbl small {
+            display: block;
+        }
+
+        .pt:hover .lbl .nm,
+        .pt:focus-visible .lbl .nm {
+            animation: pop .55s var(--ease);
+        }
+
+        .pt:hover .lbl small,
+        .pt:focus-visible .lbl small {
+            animation: pop .55s var(--ease) .08s backwards;
+        }
+
+        @keyframes pop {
+            from {
+                opacity: 0;
+                transform: translateX(-10px);
+            }
+        }
+
+        .pt:focus {
+            outline: none;
+        }
+
+        /* 右侧文字块：垂直居中，高度略矮于照片（92%），四句话在这个高度里均匀分布 */
+        .notes-col {
+            align-self: stretch;
+        }
+
+        .notes {
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            height: 100%;
+            margin: 0;
+            padding: 0;
+            list-style: none;
+            font-family: var(--mono);
+            font-size: 1.7vw;
+            line-height: 1.32;
+            padding: .15em 0;
+            text-align: right;
+        }
+
+        .notes li {
+            margin: 0;
+            opacity: .28;
+            transition: opacity .5s ease, color .3s ease;
+        }
+
+        .notes li.on {
+            opacity: 1;
+        }
+
+        /* 悬浮红点时亮起的那句用和红点一样的红色，和滚动高亮的薄荷色区分开 */
+        .notes li.hl {
+            opacity: 1;
+            color: var(--red);
+        }
+
+        /* 进度条：一条细线 + 红色方块，下面是四个阶段的名字 */
+        .timeline {
+            flex: none;
+            font: 12px/1 var(--mono);
+            letter-spacing: .14em;
+        }
+
+        .timeline .line {
+            position: relative;
+            height: 1px;
+            background: rgba(195, 231, 212, .45);
+            margin-bottom: 14px;
+        }
+
+        .timeline .mark {
+            position: absolute;
+            top: -5px;
+            left: 0;
+            width: 11px;
+            height: 11px;
+            background: var(--red);
+            transform: translateX(-50%);
+        }
+
+        .timeline .names {
+            display: flex;
+            justify-content: space-between;
+        }
+
+        .timeline .names span {
+            opacity: .45;
+            transition: opacity .4s ease, color .3s ease;
+        }
+
+        .timeline .names span.on {
+            opacity: 1;
+            color: var(--red);
+            font-weight: 700;
+        }
+
+        /* ---------- 片尾：剧照 + 署名 ---------- */
+        .end {
+            position: relative;
+            z-index: 1;
+            padding: 14vh 4vw 8vh;
+            color: var(--mint);
+        }
+
+        .stills {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 2vw;
+            margin-bottom: 14vh;
+        }
+
+        .still {
+            position: relative;
+            overflow: hidden;
+        }
+
+        .still img,
+        .still canvas {
+            display: block;
+            width: 100%;
+        }
+
+        .still canvas {
+            position: absolute;
+            inset: 0;
+            height: 100%;
+            image-rendering: pixelated;
+            transition: opacity .7s ease;
+        }
+
+        .still:hover canvas {
+            opacity: 0;
+        }
+
+        /* 片尾内容滚进视野时轻轻升起（由脚本给元素加上 reveal / in） */
+        .reveal {
+            opacity: 0;
+            transform: translateY(28px);
+            transition: opacity .9s var(--ease), transform .9s var(--ease);
+        }
+
+        .reveal.in {
+            opacity: 1;
+            transform: none;
+        }
+
+        .specs.reveal.in {
+            opacity: .7;
+        }
+
+        .credits .tag.reveal.in {
+            opacity: .6;
+        }
+
+        /* documentation 各屏的入画：和开场字一样从模糊里浮现（由脚本加 rise / in，延迟写在元素上）。
+           关键帧只写起点，终点就是元素自己的样式，所以不会改掉它原本的透明度或位置 */
+        .rise:not(.in) {
+            opacity: 0;
+        }
+
+        .rise.in {
+            animation: riseIn 1.1s var(--ease) backwards;
+        }
+
+        .rise.rise-title.in {
+            animation-name: riseTitle;
+            animation-duration: 1.6s;
+        }
+
+        .rise.rise-hit.in {
+            animation-name: hitIn;
+            animation-duration: 2s;
+        }
+
+        @keyframes riseIn {
+            from {
+                opacity: 0;
+                filter: blur(8px);
+                transform: translateY(28px);
+            }
+        }
+
+        @keyframes riseTitle {
+            from {
+                opacity: 0;
+                filter: blur(14px);
+                transform: scale(1.08);
+            }
+        }
+
+        .credits .tag {
+            margin: 0 0 3vh;
+            font-size: 14px;
+            opacity: .6;
+        }
+
+        .credits .about {
+            max-width: 56vw;
+            margin: 0 0 8vh;
+            font-size: 1.7vw;
+            line-height: 1.4;
+            font-weight: 300;
+        }
+
+        .roll {
+            border-top: 1px solid rgba(195, 231, 212, .35);
+        }
+
+        .roll .row {
+            display: grid;
+            grid-template-columns: 14vw 1fr;
+            gap: 1.5vw;
+            padding: 2.2vh 0;
+            border-bottom: 1px solid rgba(195, 231, 212, .35);
+        }
+
+        .roll .row b {
+            font-size: 1.5vw;
+        }
+
+        .roll .row b a {
+            color: inherit;
+            text-decoration: none;
+        }
+
+        .roll .row b a:hover {
+            text-decoration: underline;
+        }
+
+        .roll .row span {
+            font-size: 1.1vw;
+            line-height: 1.5;
+            white-space: nowrap;
+        }
+
+        .specs {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr;
+            margin: 8vh 0 6vh;
+            font-size: 1.15vw;
+            line-height: 1.6;
+            opacity: .7;
+        }
+
+        .specs span:nth-child(1) {
+            text-align: left;
+        }
+
+        .specs span:nth-child(2) {
+            text-align: center;
+        }
+
+        .specs span:nth-child(3) {
+            text-align: right;
+        }
+
+        /* ---------- 剧透关卡 ---------- */
+        .gate-stage {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            color: var(--mint);
+        }
+
+        .gate-tag {
+            margin: 0 0 3vh;
+            font-family: var(--mono);
+            font-size: 28px;
+            letter-spacing: .12em;
+            color: var(--red);
+        }
+
+        .gate-title {
+            margin: 0 0 7vh;
+            font-size: 5vw;
+        }
+
+        .gate-choices {
+            display: flex;
+            gap: 1.5vw;
+        }
+
+        .gate-choices button {
+            padding: .9em 2em;
+            border: 1px solid var(--mint);
+            border-radius: 0;
+            background: transparent;
+            color: var(--mint);
+            font-family: var(--sans);
+            font-size: 1.1vw;
+            cursor: pointer;
+            transition: background-color .3s ease, color .3s ease;
+        }
+
+        .gate-choices button:hover,
+        .gate-choices button:focus-visible {
+            background: var(--mint);
+            color: var(--night);
+            outline: none;
+        }
+
+        /* ---------- documentation：视频和画廊 ---------- */
+        .docs {
+            position: relative;
+            z-index: 1;
+            padding: 14vh 4vw 0;
+            color: var(--mint);
+        }
+
+        .doc-label {
+            margin: 0 0 2vh;
+            font-family: var(--mono);
+            font-size: 14px;
+            letter-spacing: .12em;
+            opacity: .6;
+        }
+
+        .doc-title {
+            margin: 0 0 3.5vh;
+            font-size: 4.6vw;
+        }
+
+        /* playthrough 单独占一整屏：内容在屏幕里垂直居中。
+           z-index 45 高于胶片颗粒（40），所以视频不会被噪点盖住；声音按钮（50）仍在最上面 */
+        #s-docs {
+            z-index: 45;
+            min-height: 100vh;
+            box-sizing: border-box;
+            padding: 7vh 6vw 5vh;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            /* 放大时视频能用的最大高度：屏幕高度减去标题、说明、进度条和上下留白 */
+            --avail: calc(79.5vh - 4.6vw - 86px);
+        }
+
+        /* gallery 和视频一样放在胶片颗粒（40）之上，图片不被噪点盖住 */
+        #s-gallery {
+            z-index: 45;
+        }
+
+        /* 剧透内容在点 show me 之前一律不显示（#s-docs 的 display:flex 会盖掉 hidden，所以这里强制） */
+        section[hidden] {
+            display: none !important;
+        }
+
+        /* playthrough：两栏同时播放。默认等宽；点哪个视频就放大哪个（另一栏缩小，但仍在播放）；点空白处缩回等宽 */
+        .play-pair {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 2.5vw;
+            align-items: center;
+            width: 100%;
+            margin: 0 auto;
+            transition: grid-template-columns .8s cubic-bezier(.22, 1, .36, 1), width .8s cubic-bezier(.22, 1, .36, 1);
+        }
+
+        /* 放大的那栏不超过屏幕高度（宽 = 可用高度 × 16/9），整体宽度跟着收一点 */
+        .play-pair.big-live,
+        .play-pair.big-game {
+            width: min(100%, calc(var(--avail) * 16 / 9 * 3.6 / 2.6 + 2.5vw));
+        }
+
+        .play-pair.big-live {
+            grid-template-columns: 2.6fr 1fr;
+        }
+
+        .play-pair.big-game {
+            grid-template-columns: 1fr 2.6fr;
+        }
+
+        .pp {
+            margin: 0;
+            min-width: 0;
+        }
+
+        .pp figcaption {
+            margin: 0 0 2vh;
+            font-family: var(--mono);
+            font-size: 14px;
+            letter-spacing: .12em;
+            opacity: .6;
+        }
+
+        .pp .frame {
+            position: relative;
+            aspect-ratio: 16 / 9;
+            background: rgba(195, 231, 212, .05);
+            cursor: zoom-in;
+        }
+
+        /* 已经放大的那个：再点没有反应；想缩回去，点空白处 */
+        .play-pair.big-live #ppLive .frame,
+        .play-pair.big-game #ppGame .frame {
+            cursor: default;
+        }
+
+        .pp video,
+        .pp .slot {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        /* 没有素材（<video> 没写 src）时显示占位框；写了 src 就只显示视频 */
+        .pp video:not([src]) {
+            display: none;
+        }
+
+        .pp video[src]+.slot {
+            display: none;
+        }
+
+        .pp .slot {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 1px dashed rgba(195, 231, 212, .35);
+            box-sizing: border-box;
+            font-family: var(--mono);
+            font-size: 14px;
+        }
+
+        /* 同一根进度条：和多感官页的时间轴同一种样子（细线 + 红色方块），左边是暂停键 */
+        .pp-bar {
+            display: flex;
+            align-items: flex-start;
+            gap: 1.6vw;
+            margin-top: 4.5vh;
+        }
+
+        .pp-bar #ppToggle {
+            flex: none;
+            width: 22px;
+            height: 22px;
+            margin: -6px 0 0;
+            padding: 0;
+            border: 0;
+            background: none;
+            color: var(--mint);
+            cursor: pointer;
+            transition: color .2s ease;
+        }
+
+        .pp-bar #ppToggle svg {
+            display: block;
+            width: 100%;
+            height: 100%;
+            fill: currentColor;
+        }
+
+        /* 播放中显示「暂停」图标，暂停中显示「播放」图标 */
+        .pp-bar #ppToggle .i-play,
+        .pp-bar #ppToggle[aria-pressed="true"] .i-pause {
+            display: none;
+        }
+
+        .pp-bar #ppToggle[aria-pressed="true"] .i-play {
+            display: block;
+        }
+
+        .pp-bar #ppToggle:hover,
+        .pp-bar #ppToggle:focus-visible {
+            color: var(--red);
+            outline: none;
+        }
+
+        .pp-track {
+            flex: 1;
+            min-width: 0;
+            cursor: pointer;
+            touch-action: none;
+            padding: 0;
+        }
+
+        .pp-track .line {
+            position: relative;
+            height: 1px;
+            margin-top: 5px;
+            background: rgba(195, 231, 212, .45);
+        }
+
+        .pp-track .mark {
+            position: absolute;
+            top: -5px;
+            left: calc(var(--k, 0) * 100%);
+            width: 11px;
+            height: 11px;
+            background: var(--red);
+            transform: translateX(-50%);
+        }
+
+        .pp-track .times {
+            display: flex;
+            justify-content: space-between;
+            margin-top: 14px;
+            font-family: var(--mono);
+            font-size: 12px;
+            letter-spacing: .2em;
+            opacity: .6;
+        }
+
+        .pp-bar.off {
+            display: none;
+        }
+
+        .docs .stills {
+            margin-bottom: 0;
+        }
+
+        /* ---------- 片名定版 ---------- */
+        .title-stage {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            color: var(--mint);
+        }
+
+        /* 系统设置了"减少动态效果"的访客：关掉过渡和动画 */
+        @media (prefers-reduced-motion: reduce) {
+
+            *,
+            *::before,
+            *::after {
+                animation: none !important;
+                transition: none !important;
+            }
+
+            .hero-tag .l {
+                opacity: 1;
+            }
+
+            .hero-veil {
+                display: none;
+            }
+        }
+
+        .final-title {
+            margin: 0;
+            font-size: 7vw;
+            letter-spacing: .18em;
+            white-space: nowrap;
+            color: var(--mint);
+            opacity: 0;
+            will-change: transform, opacity, filter;
+        }
+
+        /* 片名自己动：从模糊、松散的字距里慢慢聚拢成形，然后一直轻轻地"呼吸"。
+           不依赖滚动，滚到这一屏就开始播放 */
+        .final-title.play {
+            opacity: 1;
+            animation:
+                titleIn 4s cubic-bezier(.22, .61, .2, 1) both,
+                titleBreathe 8s ease-in-out 4s infinite alternate;
+        }
+
+        @keyframes titleIn {
+            from {
+                opacity: 0;
+                letter-spacing: .62em;
+                transform: scale(.93);
+                filter: blur(14px);
+            }
+
+            55% {
+                filter: blur(0);
+            }
+
+            to {
+                opacity: 1;
+                letter-spacing: .18em;
+                transform: scale(1);
+                filter: blur(0);
+            }
+        }
+
+        @keyframes titleBreathe {
+            from {
+                transform: scale(1);
+            }
+
+            to {
+                transform: scale(1.025);
+            }
+        }
+
+        /* 红点、进度条方块是空的 <i>，保险起见不要任何斜体 */
+        i {
+            font-style: normal;
+        }
+
+        /* ================================================================
+           手机端适配（studio_website 专用；只在窄屏生效，桌面端完全不变）
+           原页面的字号全是 vw：在 375px 宽的屏幕上 1.5vw 只有 5.6px，所以这里逐章放大；
+           playthrough 两个视频上下堆叠；多感官改成「标题 → 照片 → 文字 → 进度条」一列；
+           红点在触屏上改成点一下显示名称、再点收起。
+           ================================================================ */
+        @media (max-width: 768px) {
+
+            /* 声音按钮：第一屏在引语下面；滚走之后缩到左下角（用 bottom，不会被浏览器底栏盖住） */
+            #soundBtn.invite {
+                top: 68vh;
+                font-size: 14px;
+                padding: .8em 1.4em;
+            }
+
+            #soundBtn.mini {
+                left: 14px;
+                top: auto;
+                bottom: 16px;
+                font-size: 12px;
+            }
+
+            /* 00 入口：三行引语允许换行 */
+            .hero-tag {
+                width: 88vw;
+                white-space: normal;
+            }
+
+            .hero-tag .l {
+                text-wrap: balance;
+            }
+
+            .hero-tag .l1,
+            .hero-tag .l2 {
+                font-size: 4vw;
+                letter-spacing: .14em;
+                line-height: 2;
+            }
+
+            .hero-tag .l3 {
+                margin-top: 2vw;
+                font-size: 9.4vw;
+                letter-spacing: .02em;
+                line-height: 1.25;
+            }
+
+            /* 01 登车 */
+            .board-title {
+                font-size: 11vw;
+            }
+
+            .rules li {
+                padding: 1.2vh 3.2vw;
+                font-size: 4.2vw;
+                transform: translateX(-6vw);
+            }
+
+            .lapbar {
+                font-size: 4vw;
+            }
+
+            /* 02 爬升 */
+            .st .big {
+                font-size: 11vw;
+                max-width: 84vw;
+            }
+
+            /* 夜 */
+            .log {
+                font-size: 5vw;
+            }
+
+            .night-stage .big {
+                font-size: 8.6vw;
+            }
+
+            /* 剧透关卡：两个按钮上下排，够大、好点 */
+            .gate-tag {
+                font-size: 18px;
+            }
+
+            .gate-title {
+                margin-bottom: 5vh;
+                font-size: 7.6vw;
+            }
+
+            .gate-choices {
+                flex-direction: column;
+                gap: 14px;
+                width: 72vw;
+            }
+
+            .gate-choices button {
+                padding: .95em 1em;
+                font-size: 16px;
+            }
+
+            /* documentation */
+            .docs {
+                padding: 12vh 6vw 0;
+            }
+
+            .doc-title {
+                font-size: 9vw;
+            }
+
+            #s-docs {
+                padding: 9vh 6vw 6vh;
+            }
+
+            /* playthrough：两个视频上下堆叠，各占满宽；堆叠后不需要"点击放大"，放大状态不改布局 */
+            .play-pair,
+            .play-pair.big-live,
+            .play-pair.big-game {
+                grid-template-columns: 1fr;
+                gap: 3vh;
+                width: 100%;
+            }
+
+            .pp .frame,
+            .play-pair.big-live #ppLive .frame,
+            .play-pair.big-game #ppGame .frame {
+                cursor: default;
+            }
+
+            .pp figcaption {
+                margin-bottom: 1vh;
+            }
+
+            /* 进度条：暂停键和拖动区都放大到手指好点（拖动区靠伪元素扩大，不改变版面） */
+            .pp-bar {
+                gap: 4vw;
+                margin-top: 3.5vh;
+            }
+
+            .pp-bar #ppToggle {
+                width: 34px;
+                height: 34px;
+                margin: -12px 0 0;
+            }
+
+            .pp-track .line::before {
+                content: "";
+                position: absolute;
+                left: 0;
+                right: 0;
+                top: -18px;
+                bottom: -18px;
+            }
+
+            .pp-track .times {
+                font-size: 11px;
+            }
+
+            /* 04 多感官：一列 —— 标题 / 照片 / 文字 / 进度条 */
+            .sys-stage {
+                padding: 7vh 6vw 8vh;
+            }
+
+            .sys-title {
+                flex-direction: column;
+                align-items: flex-start;
+                gap: .25em;
+                font-size: 6.2vw;
+                white-space: normal;
+            }
+
+            .sys-grid {
+                grid-template-columns: 1fr;
+                gap: 2.5vh;
+                margin: 2.5vh 0;
+            }
+
+            .photo {
+                width: 100%;
+            }
+
+            .notes {
+                height: auto;
+                justify-content: flex-start;
+                gap: .5em;
+                font-size: 3.5vw;
+                text-align: left;
+            }
+
+            .timeline {
+                font-size: 11px;
+            }
+
+            /* 红点：点击范围加大；说明框允许换行，不超出屏幕 */
+            .pt {
+                margin: -19px 0 0 -19px;
+                padding: 12px;
+            }
+
+            .pt.flip {
+                transform: translateX(calc(-100% + 38px));
+            }
+
+            .pt .lbl small {
+                width: 33vw;
+                white-space: normal;
+            }
+
+            /* 片尾 */
+            .end {
+                padding: 10vh 6vw 8vh;
+            }
+
+            .stills {
+                gap: 3vw;
+                margin-bottom: 10vh;
+            }
+
+            .credits .about {
+                max-width: none;
+                font-size: 4.8vw;
+            }
+
+            .roll .row {
+                grid-template-columns: 1fr;
+                gap: .6vh;
+                padding: 2vh 0;
+            }
+
+            .roll .row b {
+                font-size: 5vw;
+            }
+
+            .roll .row span {
+                font-size: 3.7vw;
+                white-space: normal;
+            }
+
+            .specs {
+                grid-template-columns: 1fr;
+                gap: .4em;
+                margin: 6vh 0 4vh;
+                font-size: 3.4vw;
+            }
+
+            .specs span:nth-child(n) {
+                text-align: left;
+            }
+
+            /* 片名 */
+            .final-title {
+                font-size: 11vw;
+            }
+        }
+
+        /* 触屏没有"悬浮"：红点改成点一下出现名称和说明（脚本给它加 .show），再点一下或点别处收起。
+           写在 hover: none 里，桌面端鼠标悬浮的效果不受影响 */
+        @media (hover: none) {
+
+            .pt:hover .dot,
+            .pt:focus-visible .dot {
+                background: var(--red);
+                transform: none;
+            }
+
+            .pt.active:hover .dot,
+            .pt.active:focus-visible .dot {
+                transform: scale(2);
+            }
+
+            .pt:hover .lbl,
+            .pt:hover .lbl small,
+            .pt:focus-visible .lbl,
+            .pt:focus-visible .lbl small {
+                display: none;
+            }
+
+            .pt.show .dot {
+                background: var(--mint);
+                transform: scale(1.4);
+            }
+
+            .pt.active.show .dot {
+                transform: scale(2.4);
+            }
+
+            .pt.show .lbl,
+            .pt.show .lbl small {
+                display: block;
+            }
+
+            .pt.show .lbl .nm {
+                animation: pop .55s var(--ease);
+            }
+
+            .pt.show .lbl small {
+                animation: pop .55s var(--ease) .08s backwards;
+            }
+        }
+
+    </style>
+</head>
+
+<body>
+    <canvas id="world"></canvas>
+    <video id="rideVideo" muted playsinline preload="none"
+        src="../images_videos/multimedia_storytelling/the_joyride/ride.mp4"></video>
+
+    <button id="soundBtn" class="invite" type="button" aria-label="Toggle sound">turn the sound on?</button>
+
+    <!-- 入口 -->
+    <section id="s-hero" class="pin" style="--h:170">
+        <div class="stage hero-stage">
+            <div class="hero-veil"></div>
+            <p class="hero-tag"><span class="l l1">Have you ever sat alone on a roller coaster,</span><span class="l l2">waiting for it to start,</span><span class="l l3">wishing you could still get off?</span></p>
+        </div>
+    </section>
+
+    <!-- 登车 -->
+    <section id="s-board" class="pin" style="--h:260">
+        <div class="stage board-stage">
+            <h2 class="board-title big">Please remain<br>seated.</h2>
+            <ul class="rules">
+                <li>keep your hands and arms inside the ride.</li>
+                <li>stay seated.</li>
+                <li>once it starts, it can't be stopped.</li>
+            </ul>
+            <div class="lapbar"><span>it clicks shut.</span></div>
+        </div>
+    </section>
+
+    <!-- 爬升 -->
+    <section id="s-climb" class="pin" style="--h:450">
+        <div class="stage">
+            <div class="climb-row">
+                <div class="st">
+                    <div class="big">It starts<br>moving.</div>
+                </div>
+                <div class="st">
+                    <div class="big">Click.<br>Click. Click.</div>
+                </div>
+                <div class="st">
+                    <div class="big">The ground<br>disappears.</div>
+                </div>
+                <div class="st">
+                    <div class="big">Still wishing you could get off?</div>
+                </div>
+                <div class="rail"></div>
+            </div>
+        </div>
+    </section>
+
+    <!-- 最高点 / 俯冲 -->
+    <section id="s-drop" class="pin" style="--h:380">
+        <div class="stage drop-stage" id="dropStage">
+            <div class="center" id="peakText">
+                <div class="big">Hold your breath.</div>
+            </div>
+            <div class="center fall" id="fallText">
+                <div class="big">DROP.</div>
+            </div>
+        </div>
+    </section>
+
+    <!-- 夜 -->
+    <section id="s-night" class="pin" style="--h:240">
+        <div class="stage night-stage">
+            <div class="log" id="log">
+                <div>the ride is gone.</div>
+                <div>there is no track.</div>
+                <div>there is no lap bar.</div>
+                <div>it's up to you now.</div>
+            </div>
+            <div class="big" id="nightBig">You can't get off.</div>        </div>
+    </section>
+
+    <!-- 剧透关卡：想看幕后的人自己点开 -->
+    <section id="s-gate" class="pin" style="--h:100">
+        <div class="stage gate-stage">
+            <p class="gate-tag">documentation</p>
+            <h2 class="gate-title big">Want to see<br>how the ride works?</h2>
+            <div class="gate-choices">
+                <button type="button" id="gateOpen" aria-controls="s-system" aria-expanded="false">show me</button>
+                <button type="button" id="gateSkip">no spoilers, please</button>
+            </div>
+        </div>
+    </section>
+
+    <!-- 剧透 documentation：两个视频 → 多感官 → 画廊（都在“show me”之后） -->
+    <section id="s-docs" class="docs" hidden>
+        <h2 class="doc-title big">Playthrough</h2>
+
+        <!-- 左：真人（live-action），右：游戏画面（gameplay footage）。两个视频永远同时播放，
+             进度条是同一根，左边有 pause（两个一起停）；放大只是改布局，另一栏照常播放。
+             素材到位后：给对应的 <video> 加上 src="…mp4"（可再加 poster），占位框会自动消失，其余不用改。 -->
+        <div class="play-pair" id="playPair">
+            <figure class="pp" id="ppLive">
+                <figcaption>live-action</figcaption>
+                <div class="frame">
+                    <video id="vidLive" src="../images_videos/multimedia_storytelling/the_joyride/playthrough_live.mp4" muted loop playsinline preload="metadata"></video>
+                    <div class="slot">video coming soon</div>
+                </div>
+            </figure>
+
+            <figure class="pp" id="ppGame">
+                <figcaption>gameplay footage</figcaption>
+                <div class="frame">
+                    <video id="vidGame" src="../images_videos/multimedia_storytelling/the_joyride/playthrough_game.mp4" muted loop playsinline preload="metadata"></video>
+                    <div class="slot">video coming soon</div>
+                </div>
+            </figure>
+        </div>
+
+        <!-- 同一根进度条同时控制左右两段；pause 是两个一起停 -->
+        <div class="pp-bar" id="ppBar">
+            <button type="button" id="ppToggle" aria-pressed="false" aria-label="pause">
+                <svg class="i-pause" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2" width="3.4" height="12"/><rect x="9.6" y="2" width="3.4" height="12"/></svg>
+                <svg class="i-play" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2 L14 8 L4 14 Z"/></svg>
+            </button>
+            <div class="pp-track" id="ppTrack" aria-label="playthrough progress">
+                <div class="line"><i class="mark"></i></div>
+                <div class="times"><span id="ppTime">00:00</span><span id="ppDur">00:00</span></div>
+            </div>
+        </div>
+    </section>
+
+    <!-- 多感官（默认收起） -->
+    <section id="s-system" class="pin" style="--h:420" hidden>
+        <div class="stage sys-stage">
+            <h2 class="sys-title big"><span>You don't just watch it.</span><span>You feel it.</span><span>You control it.</span></h2>
+
+            <div class="sys-grid">
+                <div class="photo" id="photo">
+                    <canvas id="setupCanvas"></canvas>
+
+                    <button class="pt c5 flip" type="button" data-note="0" style="left:41%;top:19%">
+                        <i class="dot"></i>
+                        <span class="lbl"><span class="nm">VR HEADSET</span><small>The ride, seen from the seat.</small></span>
+                    </button>
+                    <button class="pt c6" type="button" data-note="1" style="left:45.5%;top:30.5%">
+                        <i class="dot"></i>
+                        <span class="lbl"><span class="nm">HEADPHONES</span><small>Spatial sound all the way.</small></span>
+                    </button>
+                    <button class="pt c1 flip" type="button" data-stages="2" data-note="4" style="left:82%;top:14.5%">
+                        <i class="dot"></i>
+                        <span class="lbl"><span class="nm">FRONT FAN</span><small>Full blast on the plunge.</small></span>
+                    </button>
+                    <button class="pt c2" type="button" data-note="2" style="left:48%;top:50%">
+                        <i class="dot"></i>
+                        <span class="lbl"><span class="nm">SUBPAC</span><small>Shakes with every low frequency.</small></span>
+                    </button>
+                    <button class="pt c3" type="button" data-stages="3" data-note="5" style="left:12%;top:54%">
+                        <i class="dot"></i>
+                        <span class="lbl"><span class="nm">REAR FAN</span><small>Mid speed while you reverse.</small></span>
+                    </button>
+                    <button class="pt c4 flip" type="button" data-stages="3" data-note="6" style="left:77%;top:95%">
+                        <i class="dot"></i>
+                        <span class="lbl"><span class="nm">PEDAL</span><small>The reverse throttle. Press to back away.</small></span>
+                    </button>
+                </div>
+
+                <div class="notes-col">
+                    <ol class="notes" id="notes">
+                        <li data-stage="0 1 2 3">the headset puts you in the seat.</li>
+                        <li data-stage="0 1 2 3">the headphones surround you with sound.</li>
+                        <li data-stage="0 1 2 3">your back shakes with every bass.</li>
+                        <li data-stage="1">at the top, everything holds still.</li>
+                        <li data-stage="2">on the way down, wind hits your face.</li>
+                        <li data-stage="3">after that, it comes from behind.</li>
+                        <li data-stage="3">the pedal backs you away.</li>
+                    </ol>
+                </div>
+            </div>
+
+            <div class="timeline">
+                <div class="line"><span class="mark" id="sysMark"></span></div>
+                <div class="names" id="sysNames">
+                    <span>CLIMB</span><span>PEAK</span><span>PLUNGE</span><span>REVERSE</span>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section id="s-gallery" class="docs" hidden>
+        <p class="doc-label">gallery</p>
+        <div class="stills">
+            <figure class="still" style="margin:0">
+                <img src="../images_videos/multimedia_storytelling/the_joyride/shot_01.jpg" alt="Still from The Joyride">
+                <canvas data-src="../images_videos/multimedia_storytelling/the_joyride/shot_01.jpg"></canvas>
+            </figure>
+            <figure class="still" style="margin:0">
+                <img src="../images_videos/multimedia_storytelling/the_joyride/shot_02.jpg" alt="Still from The Joyride">
+                <canvas data-src="../images_videos/multimedia_storytelling/the_joyride/shot_02.jpg"></canvas>
+            </figure>
+            <figure class="still" style="margin:0">
+                <img src="../images_videos/multimedia_storytelling/the_joyride/shot_03.jpg" alt="Still from The Joyride">
+                <canvas data-src="../images_videos/multimedia_storytelling/the_joyride/shot_03.jpg"></canvas>
+            </figure>
+            <figure class="still" style="margin:0">
+                <img src="../images_videos/multimedia_storytelling/the_joyride/shot_04.jpg" alt="Still from The Joyride">
+                <canvas data-src="../images_videos/multimedia_storytelling/the_joyride/shot_04.jpg"></canvas>
+            </figure>
+            <figure class="still" style="margin:0">
+                <img src="../images_videos/multimedia_storytelling/the_joyride/shot_05.jpg" alt="Still from The Joyride">
+                <canvas data-src="../images_videos/multimedia_storytelling/the_joyride/shot_05.jpg"></canvas>
+            </figure>
+            <figure class="still" style="margin:0">
+                <img src="../images_videos/multimedia_storytelling/the_joyride/shot_06.jpg" alt="Still from The Joyride">
+                <canvas data-src="../images_videos/multimedia_storytelling/the_joyride/shot_06.jpg"></canvas>
+            </figure>
+            <figure class="still" style="margin:0">
+                <img src="../images_videos/multimedia_storytelling/the_joyride/shot_07.jpg" alt="Still from The Joyride">
+                <canvas data-src="../images_videos/multimedia_storytelling/the_joyride/shot_07.jpg"></canvas>
+            </figure>
+            <figure class="still" style="margin:0">
+                <img src="../images_videos/multimedia_storytelling/the_joyride/shot_08.jpg" alt="Still from The Joyride">
+                <canvas data-src="../images_videos/multimedia_storytelling/the_joyride/shot_08.jpg"></canvas>
+            </figure>
+            <figure class="still" style="margin:0">
+                <img src="../images_videos/multimedia_storytelling/the_joyride/shot_09.jpg" alt="Still from The Joyride">
+                <canvas data-src="../images_videos/multimedia_storytelling/the_joyride/shot_09.jpg"></canvas>
+            </figure>
+            <figure class="still" style="margin:0">
+                <img src="../images_videos/multimedia_storytelling/the_joyride/shot_10.jpg" alt="Still from The Joyride">
+                <canvas data-src="../images_videos/multimedia_storytelling/the_joyride/shot_10.jpg"></canvas>
+            </figure>
+        </div>
+    </section>
+
+    <!-- 片尾 -->
+    <section id="s-end" class="end">
+        <div class="credits">
+            <p class="tag">credits</p>
+            <p class="about">A multisensory VR experience.<br>A spin-off of the game Never Been Easier.</p>
+
+            <div class="roll">
+                <div class="row"><b>Max Liu</b><span>Director, Producer, Designer, 2D Artist, Co-3D Artist, Motion
+                Capture Actor, Technical Artist, Creative Technologist, Sound Designer</span></div>
+                <div class="row"><b><a href="https://www.tianchen.art/" target="_blank" rel="noopener noreferrer">Tianchen Gong</a></b><span>Co-Motion Capture Technician, Motion Capture
+                        Animator</span></div>
+                <div class="row"><b><a href="https://www.rz-noora.com/" target="_blank" rel="noopener noreferrer">Noora Zhang</a></b><span>Co-Motion Capture Technician</span></div>
+                <div class="row"><b>Claude</b><span>Programmer, Special Thanks</span></div>
+            </div>
+
+            <p class="specs">
+                <span>three to four minutes</span>
+                <span>sight, sound, wind and vibration</span>
+                <span>made in Unreal Engine</span>
+            </p>
+        </div>
+    </section>
+
+    <!-- 片名：像预告片的结尾定版 -->
+    <section id="s-title" class="pin" style="--h:160">
+        <div class="stage title-stage">
+            <h1 class="final-title big" id="finalTitle">The Joyride</h1>
+        </div>
+    </section>
+
+    <script src="../js_scripts/the_joyride.js?v=20261220"></script>
+</body>
+
+</html>
